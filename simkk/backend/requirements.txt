@@ -1,0 +1,7 @@
+fastapi>=0.110
+uvicorn>=0.29
+sqlalchemy>=2.0
+pymysql>=1.1        # bila memakai MySQL
+cryptography>=42    # dibutuhkan pymysql untuk MySQL 8 (caching_sha2_password)
+httpx>=0.27         # sinkronisasi GitHub dan pengujian
+pytest>=8

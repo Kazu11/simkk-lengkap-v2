@@ -1,0 +1,27 @@
+# Menjalankan SIMKK dengan MySQL: arsitektur tiga lapis sesuai proposal (web, FastAPI, MySQL).
+# 1) salin .env.contoh menjadi .env dan isi semua nilainya  2) docker compose up --build
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: simkk
+      MYSQL_USER: simkk
+      MYSQL_PASSWORD: ${DB_PASSWORD:?isi DB_PASSWORD di .env}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?isi DB_ROOT_PASSWORD di .env}
+    volumes: [dbdata:/var/lib/mysql]
+    healthcheck: {test: ["CMD", "mysqladmin", "ping", "-h", "localhost"], interval: 5s, retries: 20}
+  app:
+    build: .
+    depends_on: {db: {condition: service_healthy}}
+    ports: ["8000:8000"]
+    environment:
+      SIMKK_DATABASE_URL: mysql+pymysql://simkk:${DB_PASSWORD}@db:3306/simkk
+      SIMKK_ADMIN_USER: ${ADMIN_USER:-admin}
+      SIMKK_ADMIN_PASSWORD: ${ADMIN_PASSWORD:?isi ADMIN_PASSWORD di .env}
+      SIMKK_GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      SIMKK_MODEL_DIR: /models/codebert-simkk
+    volumes:
+      - ./models:/models:ro          # letakkan folder codebert-simkk hasil fine-tuning di sini
+      - ./repos:/repos:ro            # salinan repositori yang dipindai (hanya dibaca)
+volumes:
+  dbdata:

@@ -1,0 +1,3 @@
+# Hanya bila model CodeBERT hasil fine-tuning dipasang di server
+torch
+transformers

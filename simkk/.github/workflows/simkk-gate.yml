@@ -1,0 +1,18 @@
+# Contoh pipeline: pemindaian SIMKK sebagai gerbang sebelum deploy (KF-08).
+# Pasang di repositori APLIKASI yang dipindai, bukan di repositori SIMKK.
+name: SIMKK security gate
+on:
+  push: {branches: [main, master]}
+  pull_request:
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pindai dan periksa gate
+        env:
+          SIMKK_URL: ${{ secrets.SIMKK_URL }}
+          SIMKK_PROJECT_ID: ${{ vars.SIMKK_PROJECT_ID }}
+          SIMKK_TOKEN: ${{ secrets.SIMKK_TOKEN }}
+        run: |
+          bash ci/simkk_gate.sh   # salin ci/simkk_gate.sh dari paket SIMKK ke repositori aplikasi ini
