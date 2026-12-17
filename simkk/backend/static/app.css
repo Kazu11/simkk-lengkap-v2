@@ -50,3 +50,5 @@ code.k{background:var(--bg);border:1px solid var(--line);padding:1px 6px;border-
 pre.snip{background:var(--code);color:#e6edf3;padding:12px;border-radius:8px;overflow:auto;font-size:12.5px;white-space:pre}
 @media print{header.top,.tabs,.toolbar,button,.noprint{display:none!important}body{background:#fff;color:#000}main{max-width:none;padding:0}}
 @media (max-width:640px){main{padding:14px}header.top{padding:0 12px;gap:8px}header.top .who{display:none}}
+
+th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover{color:var(--ink)}th.sortable:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}th .arr{font-size:10px}

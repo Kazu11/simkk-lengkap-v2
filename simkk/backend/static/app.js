@@ -22,7 +22,7 @@ function h(tag, attrs, ...kids) {
 }
 const fmt = (iso) => iso ? new Date(iso).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" }) : "-";
 const badge = (lvl) => h("span", { class: "badge r-" + lvl }, lvl);
-function toast(msg) { const t = h("div", { class: "toast" }, msg); document.body.append(t); setTimeout(() => t.remove(), 3200); }
+function toast(msg) { const t = h("div", { class: "toast" }, msg); document.body.append(t); setTimeout(() => t.remove(), 3200 + msg.length * 60); }
 
 async function api(path, opt = {}) {
   const headers = { ...(opt.headers || {}) };
@@ -32,7 +32,7 @@ async function api(path, opt = {}) {
   if (r.status === 401 && S.token && !path.startsWith("/auth/login")) { keluar(false); throw new Error("Sesi berakhir, silakan masuk lagi"); }
   if (opt.raw) return r;
   let data = null; try { data = await r.json(); } catch (e) {}
-  if (!r.ok) throw new Error(typeof (data && data.detail) === "string" ? data.detail : (data && data.detail ? "Isian tidak valid" : "Galat " + r.status));
+  if (!r.ok) throw new Error(typeof (data && data.detail) === "string" ? data.detail : (data && data.detail ? "Isian tidak valid" : (data && data.galat ? "Pemindaian gagal: " + data.galat : "Galat " + r.status)));
   return data;
 }
 function keluar(panggil = true) {
@@ -106,6 +106,24 @@ function drawer(judul, ...isi) {
   document.body.append(bg, d);
   return tutup;
 }
+
+// Tabel yang dapat diurutkan: klik judul kolom untuk naik/turun. cols: [{label, val(row), num?}]
+const RANK = { Kritis: 0, Tinggi: 1, Sedang: 2, Rendah: 3 };
+function sortableTable(cols, data, renderRow, def) {
+  let st = def || { i: -1, dir: 1 };
+  const tbody = h("tbody", {}), tr = h("tr", {});
+  const ths = cols.map((c, i) => { const th = h("th", { class: "sortable", tabindex: "0", role: "columnheader", onclick: () => ord(i), onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); ord(i); } } }, c.label, " ", h("span", { class: "arr" })); tr.append(th); return th; });
+  function ord(i) { st = { i, dir: st.i === i ? -st.dir : 1 }; draw(); }
+  function draw() {
+    const rows = data.slice();
+    if (st.i >= 0) { const c = cols[st.i]; rows.sort((a, b) => { const x = c.val(a), y = c.val(b); const r = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "id", { numeric: true }); return r * st.dir || a.id - b.id; }); }
+    tbody.replaceChildren(...rows.map(renderRow));
+    ths.forEach((th, i) => { th.setAttribute("aria-sort", st.i === i ? (st.dir > 0 ? "ascending" : "descending") : "none"); th.querySelector(".arr").textContent = st.i === i ? (st.dir > 0 ? "▲" : "▼") : ""; });
+  }
+  draw();
+  return h("table", {}, h("thead", {}, tr), tbody);
+}
+
 function field(label, input) { return h("div", {}, h("label", {}, label), input); }
 
 function formProyek() {
@@ -153,10 +171,12 @@ async function tabTemuan(body, p) {
   async function muat() {
     const q = new URLSearchParams(); [["risiko", fR], ["status", fS], ["jenis", fJ], ["aktif", fA]].forEach(([k, el]) => el.value && q.set(k, el.value));
     const fs = await api(`/projects/${p.id}/findings?` + q);
-    out.replaceChildren(fs.length ? h("table", {}, h("thead", {}, h("tr", {}, ["Risiko", "Jenis", "Lokasi", "Keyakinan", "Status", "Penugasan"].map(x => h("th", {}, x)))),
-      h("tbody", {}, fs.map(f => h("tr", { class: "klik", onclick: () => detailTemuan(f.id, muat) },
-        h("td", {}, badge(f.risiko)), h("td", {}, f.jenis), h("td", { class: "mono" }, `${f.berkas}:${f.baris}`, h("div", { class: "muted" }, f.unit)),
-        h("td", {}, f.keyakinan.toFixed(2)), h("td", {}, f.status + (f.aktif ? "" : " (tidak aktif)")), h("td", {}, f.penugasan || "-")))))
+    out.replaceChildren(fs.length ? sortableTable([
+        { label: "Risiko", val: f => RANK[f.risiko] }, { label: "Jenis", val: f => f.jenis }, { label: "Lokasi", val: f => f.berkas + ":" + String(f.baris).padStart(6, "0") },
+        { label: "Keyakinan", val: f => f.keyakinan }, { label: "Status", val: f => STATUSES.indexOf(f.status) }, { label: "Penugasan", val: f => f.penugasan || "" }], fs,
+        f => h("tr", { class: "klik", onclick: () => detailTemuan(f.id, muat) },
+          h("td", {}, badge(f.risiko)), h("td", {}, f.jenis), h("td", { class: "mono" }, `${f.berkas}:${f.baris}`, h("div", { class: "muted" }, f.unit)),
+          h("td", {}, f.keyakinan.toFixed(2)), h("td", {}, f.status + (f.aktif ? "" : " (tidak aktif)")), h("td", {}, f.penugasan || "-")))
       : h("div", { class: "card muted" }, "Tidak ada temuan untuk filter ini. Jalankan pemindaian bila belum pernah."));
   }
   [fR, fS, fJ, fA].forEach(el => el.addEventListener("change", muat));
@@ -213,8 +233,10 @@ function tabLaporan(body, p) {
     prev.replaceChildren(h("h2", {}, "Laporan kerentanan: " + r.proyek.nama), h("p", { class: "small muted" }, "Dibuat " + fmt(r.dibuat) + (r.pemindaian_terakhir ? ` · mesin ${r.pemindaian_terakhir.mesin}` : "")),
       h("p", {}, `Temuan aktif ${r.temuan_aktif}: `, LEVELS.map(l => h("span", { class: "badge r-" + l, style: "margin-right:6px" }, `${l} ${r.menurut_risiko[l]}`))),
       h("p", { class: "small" }, "Menurut status: " + STATUSES.map(s => `${s} ${r.menurut_status[s]}`).join(" · ")),
-      r.temuan.length ? h("table", {}, h("thead", {}, h("tr", {}, ["#", "Lokasi", "Jenis", "Risiko", "Status", "Penugasan"].map(x => h("th", {}, x)))),
-        h("tbody", {}, r.temuan.map(t => h("tr", {}, h("td", {}, t.id), h("td", { class: "mono" }, `${t.berkas}:${t.baris}`), h("td", {}, t.jenis), h("td", {}, t.risiko), h("td", {}, t.status), h("td", {}, t.penugasan || "-"))))) : h("p", { class: "muted" }, "Tidak ada temuan pada filter ini."),
+      r.temuan.length ? sortableTable([
+        { label: "#", val: t => t.id }, { label: "Lokasi", val: t => t.berkas + ":" + String(t.baris).padStart(6, "0") }, { label: "Jenis", val: t => t.jenis },
+        { label: "Risiko", val: t => RANK[t.risiko] }, { label: "Status", val: t => STATUSES.indexOf(t.status) }, { label: "Penugasan", val: t => t.penugasan || "" }], r.temuan,
+        t => h("tr", {}, h("td", {}, t.id), h("td", { class: "mono" }, `${t.berkas}:${t.baris}`), h("td", {}, t.jenis), h("td", {}, t.risiko), h("td", {}, t.status), h("td", {}, t.penugasan || "-"))) : h("p", { class: "muted" }, "Tidak ada temuan pada filter ini."),
       h("p", { class: "small muted" }, r.catatan));
   }
   body.append(h("div", { class: "card noprint" }, h("div", { class: "row" }, field("Dari tanggal", f.dari), field("Sampai tanggal", f.sampai), field("Jenis", f.jenis), field("Status", f.status)),

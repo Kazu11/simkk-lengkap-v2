@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
@@ -20,6 +21,10 @@ async def lifespan(_):
     Base.metadata.create_all(engine)
     with SessionLocal() as db:
         auth.bootstrap_admin(db)
+        # pemindaian yang terputus karena server berhenti tidak boleh tertinggal berstatus "berjalan"
+        for sc in db.query(models.Pemindaian).filter_by(status="berjalan").all():
+            sc.status, sc.galat, sc.selesai = "gagal", "Terhenti: server dimulai ulang sebelum pemindaian selesai", datetime.utcnow()
+        db.commit()
     yield
 
 
@@ -263,6 +268,9 @@ def _sync_log(db, p, rep_obj):
 def _do_scan(pid, authorization, db, pemicu):
     p = _proyek(db, pid)
     aktor = auth.aktor_proyek(db, p, authorization, izinkan_pipeline=True)
+    jalan = db.query(models.Pemindaian).filter_by(proyek_id=pid, status="berjalan").first()
+    if jalan:
+        raise HTTPException(409, f"Pemindaian #{jalan.id} pada proyek ini masih berjalan; tunggu sampai selesai")
     sc = scan_project(db, p, pemicu if aktor == "pipeline" else f"manual ({aktor})")
     sync = None
     if sc.status == "selesai" and p.sync_otomatis and p.github_repo:
