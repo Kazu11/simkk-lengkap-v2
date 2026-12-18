@@ -22,6 +22,9 @@ def test_alur_penuh(client, tmp_path):
     fid = by["search"]["id"]
     d = c.get(f"/api/findings/{fid}", headers=adm).json()
     assert d["cuplikan"]["baris"] and d["bukti"]
+    judul = {x["judul"]: x["isi"] for x in d["alasan_deteksi"]}
+    assert judul["Status bukti"].startswith("Didukung") and "Baris" in judul["Bukti pada kode"]
+    assert {"Mengapa ini berbahaya (jika benar)", "Cara memperbaiki", "Cara memeriksa"} <= set(judul)
     assert c.patch(f"/api/findings/{fid}", json={"status": "False positive"}, headers=adm).status_code == 422
     assert c.patch(f"/api/findings/{fid}", json={"status": "Status ngawur"}, headers=adm).status_code == 422
     assert c.patch(f"/api/findings/{fid}", json={"penugasan": "Rina"}, headers=adm).json()["penugasan"] == "Rina"
@@ -69,3 +72,33 @@ def test_mesin_dipaksa_heuristik(client, tmp_path):
     pid = buat_proyek(client, adm, tmp_path, token="tok-44444444", mesin="heuristik")
     assert client.post(f"/api/projects/{pid}/scan", headers={"Authorization": "Bearer tok-44444444"}).json()["mesin"].startswith("Heuristik")
     assert client.post("/api/projects", json={"nama": "x", "repo_path": "/", "token": "tok-55555555", "mesin": "ngawur"}, headers=adm).status_code == 422
+
+
+def test_pemindaian_ganda_ditolak_dan_pemindaian_terputus_dibersihkan(client, tmp_path):
+    from app import models
+    from app.db import SessionLocal
+    write_repo(tmp_path, VULN)
+    adm = login(client)
+    pid = buat_proyek(client, adm, tmp_path, token="tok-ganda-1234")
+    h = {"Authorization": "Bearer tok-ganda-1234"}
+    with SessionLocal() as db:
+        db.add(models.Pemindaian(proyek_id=pid, pemicu="uji", mesin="x", cadangan=True, status="berjalan"))
+        db.commit()
+    r = client.post(f"/api/projects/{pid}/scan", headers=h)
+    assert r.status_code == 409 and "masih berjalan" in r.json()["detail"]
+    # simulasi server dimulai ulang: lifespan menandai yang tertinggal sebagai gagal
+    from fastapi.testclient import TestClient
+    from app.main import app
+    with TestClient(app):
+        pass
+    sc = client.get(f"/api/projects/{pid}/scans", headers=adm).json()[0]
+    assert sc["status"] == "gagal" and "Terhenti" in sc["galat"]
+    assert client.post(f"/api/projects/{pid}/scan", headers=h).status_code == 200
+
+
+def test_penjelasan_jujur_bila_model_tanpa_bukti_pola():
+    from app.explain import jelaskan
+    blade = "@foreach($paket as $p)\n <h3>{{ $p->nama }}</h3>\n@endforeach"
+    j = {x["judul"]: x["isi"] for x in jelaskan("sqli", 0.91, blade, "resources/views/p.blade.php", 1, True)}
+    assert j["Status bukti"].startswith("Hanya prediksi model")
+    assert "positif palsu" in j["Bukti pada kode"] and "templat tampilan" in j["Bukti pada kode"]

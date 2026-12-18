@@ -195,8 +195,9 @@ async function detailTemuan(fid, setelah) {
   const tutup = drawer(`Temuan #${f.id}`,
     h("p", {}, badge(f.risiko), " ", h("b", {}, f.jenis), h("span", { class: "muted" }, ` · keyakinan model ${f.keyakinan.toFixed(2)}`)),
     h("p", { class: "mono" }, `${f.berkas}:${f.baris}  (${f.unit})`),
-    h("h2", {}, "Mengapa risikonya ini"), h("p", {}, f.penjelasan_risiko),
-    h("h2", {}, "Alasan deteksi"), f.alasan_deteksi.length ? h("ul", {}, f.alasan_deteksi.map(x => h("li", {}, x))) : h("p", { class: "muted" }, "Tidak ada."),
+    h("h2", {}, "Mengapa tingkat risikonya ini"), h("p", {}, f.penjelasan_risiko),
+    h("h2", {}, "Penjelasan temuan"), f.alasan_deteksi.length ? h("div", { class: "expl" }, f.alasan_deteksi.map(x => typeof x === "string"
+        ? h("p", {}, x) : h("div", { class: "ex" + (x.judul === "Status bukti" && x.isi.startsWith("Hanya") ? " warn" : "") }, h("b", {}, x.judul), h("p", {}, x.isi)))) : h("p", { class: "muted" }, "Tidak ada."),
     h("h2", {}, "Kode (baris bukti disorot)"), c.baris ? kode : h("p", { class: "muted" }, "Cuplikan tidak tersedia."), c.terpotong ? h("p", { class: "small muted" }, "Cuplikan dipotong pada 80 baris.") : null,
     h("h2", {}, "Tinjauan manusia"),
     h("form", { onsubmit: async (e) => {

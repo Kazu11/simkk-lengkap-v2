@@ -47,9 +47,9 @@ class CodeBertEngine:
         label = self.labels[i]
         ev, why = [], []
         if label != "aman":  # CodeBERT hanya memberi label; lokasi dicari alur pemindaian
-            ev = heuristic.locate_sinks(text) or [0]
+            ev = heuristic.locate_sinks(text)  # kosong bila tidak ada pola sink: jangan menyorot baris sembarang
             why = ["Unit kode diklasifikasikan oleh CodeBERT; baris bukti adalah kandidat sink hasil pemindaian."]
-        return {"label": label, "conf": float(p[i]), "ev": ev, "why": why}
+        return {"label": label, "conf": float(p[i]), "ev": ev, "why": why, "model": True}
 
 
 _cache = {}

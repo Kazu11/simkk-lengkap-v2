@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from . import models
 from .config import SCAN_EXT, SKIP_DIRS
 from .engines import get_engine
+from .explain import jelaskan
 from .preprocess import extract_units, strip_comments
 from .risk import BLOCKING_STATUS, risk_of
 
@@ -23,10 +24,24 @@ def _resolve_root(p: models.Proyek):
     if p.repo_url:
         tmp = tempfile.mkdtemp(prefix="simkk_")
         cmd = ["git", "clone", "--depth", "1", "--branch", p.branch, p.repo_url, tmp]
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}  # jangan menunggu kredensial; gagal cepat bila repositori privat
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=300, env=env)
+        except FileNotFoundError:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise RuntimeError("Clone gagal: perintah git tidak terpasang di server")
+        except subprocess.TimeoutExpired:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise RuntimeError("Clone gagal: waktu habis (300 detik)")
         if r.returncode != 0:
             shutil.rmtree(tmp, ignore_errors=True)
-            raise RuntimeError("Clone gagal: " + r.stderr.strip()[:300])
+            err = r.stderr.strip()[:300]
+            petunjuk = ""
+            if "not found in upstream" in err or "Remote branch" in err:
+                petunjuk = f" Petunjuk: cabang '{p.branch}' tidak ada; cek nama cabang (mis. main atau master) di pengaturan proyek."
+            elif "could not read Username" in err or "Authentication" in err or "not found" in err.lower():
+                petunjuk = " Petunjuk: repositori mungkin privat atau URL salah; SIMKK belum menyimpan kredensial clone."
+            raise RuntimeError("Clone gagal: " + err + petunjuk)
         return Path(tmp), tmp
     root = Path(p.repo_path)
     if not root.is_dir():
@@ -69,12 +84,14 @@ def scan_project(db: Session, p: models.Proyek, pemicu: str = "manual", force_en
                 key = f"{rel}::{u['name']}::{r['label']}"
                 seen.add(key)
                 level, why = risk_of(r["label"], r["conf"])
-                ev = [u["start"] + i for i in r["ev"]] or [u["start"]]
+                ev = [u["start"] + i for i in r["ev"]]  # kosong bila model melapor tanpa pola sink; tidak ada baris yang disorot
+                baris = ev[0] if ev else u["start"]
+                alasan = jelaskan(r["label"], r["conf"], u["text"], rel, u["start"], bool(r.get("model")), r["why"])
                 f = db.query(models.Temuan).filter_by(proyek_id=p.id, kunci=key).first()
                 if f:
                     was_gone = not f.aktif
                     f.keyakinan, f.risiko, f.penjelasan_risiko = r["conf"], level, why
-                    f.bukti, f.alasan_deteksi, f.baris, f.aktif, f.pemindaian_akhir = ev, r["why"], ev[0], True, sc.id
+                    f.bukti, f.alasan_deteksi, f.baris, f.aktif, f.pemindaian_akhir = ev, alasan, baris, True, sc.id
                     f.cuplikan = _cuplikan(u, ev)
                     if f.status == "Diperbaiki":
                         f.status = "Terbuka"
@@ -83,8 +100,8 @@ def scan_project(db: Session, p: models.Proyek, pemicu: str = "manual", force_en
                         _log(db, f, pemicu, f"Terdeteksi lagi pada pemindaian #{sc.id}.")
                 else:
                     f = models.Temuan(proyek_id=p.id, pemindaian_awal=sc.id, pemindaian_akhir=sc.id, kunci=key, berkas=rel,
-                                      unit=u["name"], baris=ev[0], label=r["label"], keyakinan=r["conf"], risiko=level,
-                                      penjelasan_risiko=why, bukti=ev, alasan_deteksi=r["why"], cuplikan=_cuplikan(u, ev))
+                                      unit=u["name"], baris=baris, label=r["label"], keyakinan=r["conf"], risiko=level,
+                                      penjelasan_risiko=why, bukti=ev, alasan_deteksi=alasan, cuplikan=_cuplikan(u, ev))
                     db.add(f)
                     db.flush()
                     _log(db, f, pemicu, f"Temuan dibuat pada pemindaian #{sc.id}: {r['label']}, risiko {level}.")

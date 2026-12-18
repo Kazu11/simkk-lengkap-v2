@@ -12,11 +12,13 @@ def risk_of(label: str, conf: float):
     d = 1 if conf >= HIGH_CONF else (-1 if conf < LOW_CONF else 0)
     lvl = max(0, min(3, base + d))
     nama = "SQL injection" if label == "sqli" else "XSS"
-    teks = f"{nama} dimulai dari {LEVELS[base]}"
-    teks += (f", naik satu tingkat karena keyakinan {conf:.2f} >= {HIGH_CONF:.2f}" if d == 1
-             else f", turun satu tingkat karena keyakinan {conf:.2f} < {LOW_CONF:.2f}" if d == -1
-             else f", tidak berubah (keyakinan {conf:.2f})")
-    return LEVELS[lvl], teks + f" -> {LEVELS[lvl]}."
+    dasar = ("biasanya berdampak besar (data bocor atau berubah), jadi dinilai mulai dari Tinggi" if label == "sqli"
+             else "biasanya berdampak sedang (sesi atau tampilan pengguna terganggu), jadi dinilai mulai dari Sedang")
+    teks = f"{nama} {dasar}."
+    teks += (f" Keyakinan model {conf:.2f} sama dengan atau di atas {HIGH_CONF:.2f}, sehingga naik satu tingkat" if d == 1
+             else f" Keyakinan model {conf:.2f} di bawah {LOW_CONF:.2f}, sehingga turun satu tingkat" if d == -1
+             else f" Keyakinan model {conf:.2f} berada di antara {LOW_CONF:.2f} dan {HIGH_CONF:.2f}, sehingga tingkat tidak berubah")
+    return LEVELS[lvl], teks + f" menjadi {LEVELS[lvl]}." if d else f"{teks}: tetap {LEVELS[lvl]}."
 
 
 def is_blocking(f) -> bool:
