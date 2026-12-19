@@ -70,7 +70,7 @@ def scan_project(db: Session, p: models.Proyek, pemicu: str = "manual", force_en
     tmp = None
     try:
         root, tmp = _resolve_root(p)
-        seen, n_units, n_trunc = set(), 0, 0
+        seen, n_units, n_trunc, dicatat = set(), 0, 0, set()
         for fp in _iter_files(root):
             rel = fp.relative_to(root).as_posix()
             code = fp.read_text(encoding="utf-8", errors="replace")  # hanya baca
@@ -105,6 +105,9 @@ def scan_project(db: Session, p: models.Proyek, pemicu: str = "manual", force_en
                     db.add(f)
                     db.flush()
                     _log(db, f, pemicu, f"Temuan dibuat pada pemindaian #{sc.id}: {r['label']}, risiko {level}.")
+                if f.id not in dicatat:  # catat apa yang dilaporkan pemindaian ini, agar tiap mesin dapat dievaluasi sendiri
+                    dicatat.add(f.id)
+                    db.add(models.HasilPemindaian(pemindaian_id=sc.id, temuan_id=f.id, label=r["label"], keyakinan=r["conf"], risiko=level))
         for f in db.query(models.Temuan).filter_by(proyek_id=p.id, aktif=True).all():
             if f.kunci not in seen:
                 f.aktif = False

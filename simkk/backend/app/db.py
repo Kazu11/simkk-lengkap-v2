@@ -25,3 +25,17 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+def migrasi():
+    """Tambahkan kolom baru pada basis data lama (create_all hanya membuat tabel yang belum ada). Kolom baru selalu nullable."""
+    from sqlalchemy import inspect, text
+    insp = inspect(engine)
+    for tbl in Base.metadata.sorted_tables:
+        if not insp.has_table(tbl.name):
+            continue
+        ada = {c["name"] for c in insp.get_columns(tbl.name)}
+        for col in tbl.columns:
+            if col.name not in ada:
+                with engine.begin() as con:
+                    con.execute(text(f'ALTER TABLE {tbl.name} ADD COLUMN {col.name} {col.type.compile(engine.dialect)}'))

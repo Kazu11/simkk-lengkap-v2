@@ -8,9 +8,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from . import auth, githubsync, models, report as rpt
+from . import auth, evaluasi, githubsync, models, report as rpt
 from .config import STATIC_DIR
-from .db import Base, SessionLocal, engine, get_db
+from .db import Base, SessionLocal, engine, get_db, migrasi
 from .engines import engine_status
 from .risk import LABEL_NAME, LEVELS, STATUSES, NEED_REASON, is_blocking
 from .scanner import scan_project
@@ -19,12 +19,14 @@ from .scanner import scan_project
 @asynccontextmanager
 async def lifespan(_):
     Base.metadata.create_all(engine)
+    migrasi()
     with SessionLocal() as db:
         auth.bootstrap_admin(db)
         # pemindaian yang terputus karena server berhenti tidak boleh tertinggal berstatus "berjalan"
         for sc in db.query(models.Pemindaian).filter_by(status="berjalan").all():
             sc.status, sc.galat, sc.selesai = "gagal", "Terhenti: server dimulai ulang sebelum pemindaian selesai", datetime.utcnow()
         db.commit()
+        evaluasi.catat_hasil_terakhir_bila_kosong(db)
     yield
 
 
@@ -88,6 +90,8 @@ class TemuanPatch(BaseModel):
     status: Optional[str] = None
     penugasan: Optional[str] = None
     alasan: Optional[str] = None
+    pemeriksaan: Optional[str] = None  # benar | salah | "" (hapus)
+    catatan_pemeriksaan: Optional[str] = None
 
 
 # ---------- util ----------
@@ -129,7 +133,8 @@ def _detail_proyek(db, p, admin: bool):
 def _f(f: models.Temuan, detail=False):
     d = {"id": f.id, "proyek_id": f.proyek_id, "berkas": f.berkas, "unit": f.unit, "baris": f.baris, "label": f.label,
          "jenis": LABEL_NAME[f.label], "keyakinan": round(f.keyakinan, 4), "risiko": f.risiko, "status": f.status,
-         "penugasan": f.penugasan, "alasan": f.alasan, "aktif": f.aktif, "dibuat": f.dibuat.isoformat(timespec="seconds") + "Z" if f.dibuat else ""}
+         "penugasan": f.penugasan, "alasan": f.alasan, "aktif": f.aktif, "dibuat": f.dibuat.isoformat(timespec="seconds") + "Z" if f.dibuat else "",
+         "pemeriksaan": f.pemeriksaan or "", "catatan_pemeriksaan": f.catatan_pemeriksaan or "", "diperiksa_oleh": f.diperiksa_oleh or ""}
     if detail:
         d.update(penjelasan_risiko=f.penjelasan_risiko, bukti=f.bukti, alasan_deteksi=f.alasan_deteksi, cuplikan=f.cuplikan or {})
     return d
@@ -297,18 +302,37 @@ def scans(pid: int, db: Session = Depends(get_db), _u=Depends(auth.current_user)
     _proyek(db, pid)
     rows = db.query(models.Pemindaian).filter_by(proyek_id=pid).order_by(models.Pemindaian.id.desc()).limit(50).all()
     return [{"id": s.id, "pemicu": s.pemicu, "mulai": s.mulai.isoformat(timespec="seconds") + "Z", "selesai": s.selesai.isoformat(timespec="seconds") + "Z" if s.selesai else None,
-             "status": s.status, "mesin": s.mesin, "cadangan": s.cadangan, "unit": s.jumlah_unit, "unit_terpotong": s.jumlah_terpotong, "galat": s.galat} for s in rows]
+             "status": s.status, "mesin": s.mesin, "cadangan": s.cadangan, "unit": s.jumlah_unit, "unit_terpotong": s.jumlah_terpotong, "galat": s.galat,
+             **evaluasi.statistik_pemindaian(db, s)} for s in rows]
+
+
+@app.get("/api/projects/{pid}/evaluasi")
+def evaluasi_proyek(pid: int, format: str = Query("json", pattern="^(json|csv)$"), db: Session = Depends(get_db), _u=Depends(auth.current_user)):
+    """Ringkasan tiap pemindaian yang selesai (durasi, jumlah temuan, hasil pemeriksaan manual) dan tabel temuan yang sudah diperiksa."""
+    _proyek(db, pid)
+    tabel = evaluasi.tabel_pemeriksaan(db, pid)
+    if format == "csv":
+        return Response(evaluasi.csv_pemeriksaan(tabel), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="simkk-pemeriksaan-{pid}.csv"'})
+    rows = db.query(models.Pemindaian).filter_by(proyek_id=pid, status="selesai").order_by(models.Pemindaian.id.desc()).all()
+    total = db.query(models.Temuan).filter_by(proyek_id=pid, aktif=True).count()
+    return {"pemindaian": [{"id": s.id, "mulai": s.mulai.isoformat(timespec="seconds") + "Z", "mesin": s.mesin, "unit": s.jumlah_unit, **evaluasi.statistik_pemindaian(db, s)} for s in rows],
+            "temuan_aktif": total, "diperiksa_total": len(tabel), "pemeriksaan": tabel,
+            "catatan": "Presisi = benar / (benar + salah) hanya dari temuan yang sudah diperiksa; bila hanya sampel, laporkan sebagai perkiraan. Recall tidak dapat dihitung tanpa kebenaran dasar."}
 
 
 # ---------- temuan ----------
 @app.get("/api/projects/{pid}/findings")
-def findings(pid: int, status: str | None = None, risiko: str | None = None, jenis: str | None = None, aktif: bool | None = None,
+def findings(pid: int, status: str | None = None, risiko: str | None = None, jenis: str | None = None, aktif: bool | None = None, pemeriksaan: str | None = None,
              db: Session = Depends(get_db), _u=Depends(auth.current_user)):
     _proyek(db, pid)
     q = db.query(models.Temuan).filter_by(proyek_id=pid)
     for col, v in (("status", status), ("risiko", risiko), ("label", jenis), ("aktif", aktif)):
         if v is not None and v != "":
             q = q.filter(getattr(models.Temuan, col) == v)
+    if pemeriksaan == "belum":
+        q = q.filter(models.Temuan.pemeriksaan.is_(None))
+    elif pemeriksaan in ("benar", "salah"):
+        q = q.filter(models.Temuan.pemeriksaan == pemeriksaan)
     return [_f(f) for f in q.order_by(models.Temuan.id).all()]
 
 
@@ -336,6 +360,18 @@ def patch_finding(fid: int, body: TemuanPatch, db: Session = Depends(get_db), u=
     if body.penugasan is not None and body.penugasan != f.penugasan:
         db.add(models.Riwayat(temuan_id=f.id, pelaku=u.nama, teks=f"Ditugaskan kepada {body.penugasan}" if body.penugasan else "Penugasan dihapus"))
         f.penugasan = body.penugasan
+    if body.pemeriksaan is not None or body.catatan_pemeriksaan is not None:
+        baru = (body.pemeriksaan if body.pemeriksaan is not None else (f.pemeriksaan or "")).strip().lower()
+        if baru not in ("", "benar", "salah"):
+            raise HTTPException(422, "pemeriksaan harus benar, salah, atau kosong")
+        cat = (body.catatan_pemeriksaan if body.catatan_pemeriksaan is not None else (f.catatan_pemeriksaan or "")).strip()
+        if baru == "salah" and not cat:
+            raise HTTPException(422, "Catatan wajib diisi bila pemeriksaan = salah (positif palsu): tulis alasan singkat")
+        if baru != (f.pemeriksaan or "") or cat != (f.catatan_pemeriksaan or ""):
+            lama = f.pemeriksaan or "belum diperiksa"
+            db.add(models.Riwayat(temuan_id=f.id, pelaku=u.nama, teks=f"Pemeriksaan manual: {lama} -> {baru or 'belum diperiksa'}" + (f" (catatan: {cat})" if cat else "")))
+            f.pemeriksaan, f.catatan_pemeriksaan = baru or None, cat or None
+            f.diperiksa_oleh, f.diperiksa_pada = (u.nama, datetime.utcnow()) if baru else (None, None)
     db.commit()
     return _f(f)
 

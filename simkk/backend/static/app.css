@@ -57,3 +57,7 @@ th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover
 .expl .ex b{display:block;font-size:.85em;opacity:.8}
 .expl .ex p{margin:2px 0}
 .expl .ex.warn{border-left-color:#d29922}
+
+.chk{font-size:.8em;padding:1px 7px;border-radius:10px;border:1px solid var(--line,#30363d);white-space:nowrap}
+.chk.c-benar{color:#f0883e;border-color:#f0883e}
+.chk.c-salah{color:#3fb950;border-color:#3fb950}

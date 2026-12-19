@@ -79,6 +79,22 @@ class Temuan(Base):
     aktif: Mapped[bool] = mapped_column(Boolean, default=True)
     dibuat: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     cuplikan: Mapped[dict] = mapped_column(JSON, default=dict)  # {"mulai": n, "baris": [...]} potongan kode untuk peninjauan
+    # pemeriksaan manual oleh manusia untuk evaluasi mesin: benar (kerentanan nyata, TP) | salah (positif palsu, FP) | kosong = belum diperiksa
+    pemeriksaan: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    catatan_pemeriksaan: Mapped[str | None] = mapped_column(Text, nullable=True)
+    diperiksa_oleh: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    diperiksa_pada: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class HasilPemindaian(Base):
+    """Temuan yang dilaporkan satu pemindaian (dan oleh mesin apa), agar tiap mesin dapat dievaluasi sendiri-sendiri."""
+    __tablename__ = "hasil_pemindaian"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    pemindaian_id: Mapped[int] = mapped_column(ForeignKey("pemindaian.id"), index=True)
+    temuan_id: Mapped[int] = mapped_column(ForeignKey("temuan.id"), index=True)
+    label: Mapped[str] = mapped_column(String(10))
+    keyakinan: Mapped[float] = mapped_column(Float)
+    risiko: Mapped[str] = mapped_column(String(10))
 
 
 class SinkronGithub(Base):

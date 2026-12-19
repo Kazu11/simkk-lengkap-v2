@@ -21,6 +21,8 @@ function h(tag, attrs, ...kids) {
   return el;
 }
 const fmt = (iso) => iso ? new Date(iso).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" }) : "-";
+const fmtDurasi = (d) => d == null ? "-" : d < 60 ? d.toFixed(1).replace(".", ",") + " dtk" : `${Math.floor(d / 60)} mnt ${Math.round(d % 60)} dtk`;
+const PERIKSA = { "": "Belum diperiksa", benar: "Benar (TP)", salah: "Salah (FP)" };
 const badge = (lvl) => h("span", { class: "badge r-" + lvl }, lvl);
 function toast(msg) { const t = h("div", { class: "toast" }, msg); document.body.append(t); setTimeout(() => t.remove(), 3200 + msg.length * 60); }
 
@@ -143,7 +145,7 @@ function formProyek() {
 // ---------- proyek ----------
 async function pageProyek(pid, tab) {
   const p = await api("/projects/" + pid);
-  const tabs = [["temuan", "Temuan"], ["pemindaian", "Pemindaian"], ["laporan", "Laporan"], ["integrasi", "Integrasi & pengaturan"]];
+  const tabs = [["temuan", "Temuan"], ["pemindaian", "Pemindaian"], ["evaluasi", "Evaluasi"], ["laporan", "Laporan"], ["integrasi", "Integrasi & pengaturan"]];
   const body = h("div", {});
   const gateCls = { lulus: "g-lulus", gagal: "g-gagal", "belum dipindai": "g-belum" };
   const btnScan = h("button", { class: "primary", onclick: async (ev) => {
@@ -158,6 +160,7 @@ async function pageProyek(pid, tab) {
       h("p", { class: "sub", style: "margin:0" }, "Security gate: ", h("b", { class: gateCls[p.gate] }, p.gate.toUpperCase()), ` · ${p.temuan_aktif} temuan aktif · pemindaian terakhir ${fmt(p.pemindaian_terakhir)}`)), btnScan),
     h("div", { class: "tabs" }, tabs.map(([k, t]) => h("a", { href: `#/proyek/${pid}/${k}`, class: tab === k ? "on" : "" }, t))), body));
   if (tab === "pemindaian") await tabPemindaian(body, pid);
+  else if (tab === "evaluasi") await tabEvaluasi(body, p);
   else if (tab === "laporan") tabLaporan(body, p);
   else if (tab === "integrasi") await tabIntegrasi(body, p);
   else await tabTemuan(body, p);
@@ -165,22 +168,22 @@ async function pageProyek(pid, tab) {
 
 async function tabTemuan(body, p) {
   const sel = (opts) => h("select", {}, h("option", { value: "" }, opts[0]), opts.slice(1).map(o => Array.isArray(o) ? h("option", { value: o[0] }, o[1]) : h("option", { value: o }, o)));
-  const fR = sel(["Semua risiko", ...LEVELS]), fS = sel(["Semua status", ...STATUSES]), fJ = sel(["Semua jenis", ["sqli", "SQL injection"], ["xss", "XSS"]]), fA = sel(["Aktif dan tidak aktif", ["true", "Hanya aktif"], ["false", "Hanya tidak aktif"]]);
+  const fR = sel(["Semua risiko", ...LEVELS]), fS = sel(["Semua status", ...STATUSES]), fJ = sel(["Semua jenis", ["sqli", "SQL injection"], ["xss", "XSS"]]), fA = sel(["Aktif dan tidak aktif", ["true", "Hanya aktif"], ["false", "Hanya tidak aktif"]]), fP = sel(["Semua pemeriksaan", ["belum", "Belum diperiksa"], ["benar", "Benar (TP)"], ["salah", "Salah (FP)"]]);
   fA.value = "true";
   const out = h("div", {});
   async function muat() {
-    const q = new URLSearchParams(); [["risiko", fR], ["status", fS], ["jenis", fJ], ["aktif", fA]].forEach(([k, el]) => el.value && q.set(k, el.value));
+    const q = new URLSearchParams(); [["risiko", fR], ["status", fS], ["jenis", fJ], ["aktif", fA], ["pemeriksaan", fP]].forEach(([k, el]) => el.value && q.set(k, el.value));
     const fs = await api(`/projects/${p.id}/findings?` + q);
     out.replaceChildren(fs.length ? sortableTable([
         { label: "Risiko", val: f => RANK[f.risiko] }, { label: "Jenis", val: f => f.jenis }, { label: "Lokasi", val: f => f.berkas + ":" + String(f.baris).padStart(6, "0") },
-        { label: "Keyakinan", val: f => f.keyakinan }, { label: "Status", val: f => STATUSES.indexOf(f.status) }, { label: "Penugasan", val: f => f.penugasan || "" }], fs,
+        { label: "Keyakinan", val: f => f.keyakinan }, { label: "Status", val: f => STATUSES.indexOf(f.status) }, { label: "Penugasan", val: f => f.penugasan || "" }, { label: "Pemeriksaan", val: f => ["", "benar", "salah"].indexOf(f.pemeriksaan) }], fs,
         f => h("tr", { class: "klik", onclick: () => detailTemuan(f.id, muat) },
           h("td", {}, badge(f.risiko)), h("td", {}, f.jenis), h("td", { class: "mono" }, `${f.berkas}:${f.baris}`, h("div", { class: "muted" }, f.unit)),
-          h("td", {}, f.keyakinan.toFixed(2)), h("td", {}, f.status + (f.aktif ? "" : " (tidak aktif)")), h("td", {}, f.penugasan || "-")))
+          h("td", {}, f.keyakinan.toFixed(2)), h("td", {}, f.status + (f.aktif ? "" : " (tidak aktif)")), h("td", {}, f.penugasan || "-"), h("td", {}, f.pemeriksaan ? h("span", { class: "chk c-" + f.pemeriksaan }, PERIKSA[f.pemeriksaan]) : h("span", { class: "muted" }, "-"))))
       : h("div", { class: "card muted" }, "Tidak ada temuan untuk filter ini. Jalankan pemindaian bila belum pernah."));
   }
-  [fR, fS, fJ, fA].forEach(el => el.addEventListener("change", muat));
-  body.append(banner(), h("div", { class: "toolbar" }, fR, fS, fJ, fA), out);
+  [fR, fS, fJ, fA, fP].forEach(el => el.addEventListener("change", muat));
+  body.append(banner(), h("div", { class: "toolbar" }, fR, fS, fJ, fA, fP), out);
   await muat();
 }
 
@@ -190,6 +193,8 @@ async function detailTemuan(fid, setelah) {
   const st = h("select", {}, STATUSES.map(s => h("option", { value: s }, s))); st.value = f.status;
   const alasan = h("textarea", { rows: 2, placeholder: "Wajib untuk False positive / Risiko diterima" }, f.alasan || "");
   const tugas = h("input", { value: f.penugasan || "", placeholder: "Nama penanggung jawab" });
+  const per = h("select", {}, Object.entries(PERIKSA).map(([v, t]) => h("option", { value: v }, t))); per.value = f.pemeriksaan || "";
+  const catat = h("textarea", { rows: 2, placeholder: "Wajib bila Salah (FP): tulis alasan singkat, mis. berkas konfigurasi tanpa kueri SQL" }, f.catatan_pemeriksaan || "");
   const c = f.cuplikan || {}, hit = new Set(f.bukti || []);
   const kode = h("pre", { class: "code" }, (c.baris || []).map((ln, i) => h("div", { class: hit.has((c.mulai || 1) + i) ? "hit" : "" }, h("span", { class: "n" }, (c.mulai || 1) + i), h("span", { class: "t" }, ln))));
   const tutup = drawer(`Temuan #${f.id}`,
@@ -203,19 +208,48 @@ async function detailTemuan(fid, setelah) {
     h("form", { onsubmit: async (e) => {
       e.preventDefault(); err.textContent = "";
       if (NEED_REASON.includes(st.value) && !alasan.value.trim()) { err.textContent = "Alasan wajib diisi untuk status " + st.value; return; }
-      try { await api("/findings/" + fid, { method: "PATCH", json: { status: st.value, alasan: alasan.value, penugasan: tugas.value.trim() } }); tutup(); toast("Tersimpan"); setelah(); }
+      if (per.value === "salah" && !catat.value.trim()) { err.textContent = "Catatan pemeriksaan wajib diisi bila hasilnya Salah (FP)"; return; }
+      try { await api("/findings/" + fid, { method: "PATCH", json: { status: st.value, alasan: alasan.value, penugasan: tugas.value.trim(), pemeriksaan: per.value, catatan_pemeriksaan: catat.value } }); tutup(); toast("Tersimpan"); setelah(); }
       catch (x) { err.textContent = x.message; }
-    } }, field("Status", st), field("Alasan", alasan), field("Penugasan", tugas), err, h("button", { class: "primary", style: "margin-top:8px" }, "Simpan")),
+    } }, field("Status", st), field("Alasan", alasan), field("Penugasan", tugas),
+      h("h2", {}, "Pemeriksaan manual (untuk evaluasi mesin)"), h("p", { class: "small muted" }, "Nilai berdasarkan kode, bukan berdasarkan keyakinan model. Benar (TP) = kerentanan nyata; Salah (FP) = positif palsu."),
+      field("Hasil pemeriksaan", per), field("Catatan pemeriksaan", catat), f.diperiksa_oleh ? h("p", { class: "small muted" }, "Diperiksa oleh " + f.diperiksa_oleh) : null,
+      err, h("button", { class: "primary", style: "margin-top:8px" }, "Simpan")),
     h("h2", {}, "Riwayat"), h("ul", { class: "hist" }, f.riwayat.map(r => h("li", {}, h("time", {}, fmt(r.waktu)), " · ", h("b", {}, r.pelaku), " · ", r.teks))));
 }
 
 async function tabPemindaian(body, pid) {
   const rows = await api(`/projects/${pid}/scans`);
-  body.append(rows.length ? h("table", {}, h("thead", {}, h("tr", {}, ["#", "Waktu", "Pemicu", "Mesin", "Unit", "Status"].map(x => h("th", {}, x)))),
+  const rin = (s) => s.jumlah_temuan == null ? h("span", { class: "muted" }, "-") : h("span", {}, h("b", {}, s.jumlah_temuan), " ", ...LEVELS.map(l => s.per_risiko[l] ? h("span", { class: "badge r-" + l, style: "margin-right:3px" }, `${l} ${s.per_risiko[l]}`) : null));
+  body.append(rows.length ? h("table", {}, h("thead", {}, h("tr", {}, ["#", "Waktu", "Pemicu", "Mesin", "Unit", "Durasi", "Temuan", "Status"].map(x => h("th", {}, x)))),
     h("tbody", {}, rows.map(s => h("tr", {}, h("td", {}, s.id), h("td", { class: "small" }, fmt(s.mulai)), h("td", {}, s.pemicu),
       h("td", {}, s.mesin, s.cadangan ? h("span", { class: "muted small" }, " (cadangan)") : null),
       h("td", {}, `${s.unit}` + (s.unit_terpotong ? ` (${s.unit_terpotong} dipotong 512 token)` : "")),
+      h("td", {}, fmtDurasi(s.durasi_detik)), h("td", {}, rin(s)),
       h("td", {}, s.status === "gagal" ? h("span", { class: "g-gagal" }, "gagal: " + s.galat) : s.status))))) : h("div", { class: "card muted" }, "Belum ada pemindaian."));
+}
+
+async function tabEvaluasi(body, p) {
+  const d = await api(`/projects/${p.id}/evaluasi`);
+  const pres = (s) => s.presisi == null ? "-" : `${(s.presisi * 100).toFixed(1).replace(".", ",")}% (${(s.presisi_ci95[0] * 100).toFixed(0)}–${(s.presisi_ci95[1] * 100).toFixed(0)}%)`;
+  async function unduh() {
+    const r = await api(`/projects/${p.id}/evaluasi?format=csv`, { raw: true });
+    if (!r.ok) return toast("Gagal membuat berkas");
+    const a = h("a", { href: URL.createObjectURL(await r.blob()), download: `simkk-pemeriksaan-${p.id}.csv` }); document.body.append(a); a.click(); a.remove();
+  }
+  body.append(
+    h("p", { class: "sub" }, `Diperiksa manual: ${d.diperiksa_total} dari ${d.temuan_aktif} temuan aktif. Buka sebuah temuan lalu isi “Pemeriksaan manual”.`),
+    d.pemindaian.length ? h("table", {}, h("thead", {}, h("tr", {}, ["#", "Mesin", "Unit", "Durasi", "Temuan", "Diperiksa", "Benar (TP)", "Salah (FP)", "Presisi (CI 95%)"].map(x => h("th", {}, x)))),
+      h("tbody", {}, d.pemindaian.map(s => h("tr", {}, h("td", {}, s.id), h("td", {}, s.mesin), h("td", {}, s.unit), h("td", {}, fmtDurasi(s.durasi_detik)),
+        h("td", {}, s.jumlah_temuan == null ? "-" : s.jumlah_temuan), h("td", {}, s.jumlah_temuan == null ? "-" : s.diperiksa), h("td", {}, s.benar), h("td", {}, s.salah), h("td", {}, pres(s)))))) : h("div", { class: "card muted" }, "Belum ada pemindaian yang selesai."),
+    h("p", { class: "small muted" }, d.catatan, " Pemindaian yang dibuat sebelum fitur ini tidak memiliki rincian (tanda -); pindai ulang tiap mesin sekali."),
+    h("div", { class: "toolbar" }, h("h2", { style: "flex:1;margin:0" }, "Hasil pemeriksaan manual"), h("button", { onclick: unduh, disabled: !d.pemeriksaan.length }, "Unduh CSV (Tabel hasil pemeriksaan)")),
+    d.pemeriksaan.length ? sortableTable([
+      { label: "No", val: r => r.no }, { label: "Berkas", val: r => r.berkas }, { label: "Fungsi", val: r => r.fungsi }, { label: "Jenis", val: r => r.jenis }, { label: "Risiko", val: r => RANK[r.risiko] },
+      { label: "Mesin", val: r => r.mesin }, { label: "Hasil", val: r => r.hasil }, { label: "Keterangan", val: r => r.keterangan }], d.pemeriksaan.map(r => ({ ...r, id: r.no })),
+      r => h("tr", { class: "klik", onclick: () => detailTemuan(r.id, () => render()) }, h("td", {}, r.no), h("td", { class: "mono" }, `${r.berkas}:${r.baris}`), h("td", {}, r.fungsi), h("td", {}, r.jenis),
+        h("td", {}, badge(r.risiko)), h("td", { class: "small" }, r.mesin), h("td", {}, r.hasil), h("td", { class: "small" }, r.keterangan || "-")))
+      : h("div", { class: "card muted" }, "Belum ada temuan yang diperiksa."));
 }
 
 function tabLaporan(body, p) {
