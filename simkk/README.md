@@ -33,7 +33,7 @@ Sebelum wawancara, peneliti menjelaskan tujuan, kegiatan, penggunaan data, hak m
 |---|---|
 | Persetujuan berpartisipasi | Ya |
 | Persetujuan rekaman | Tidak |
-| Persetujuan kutipan anonim | Tidak |
+| Persetujuan kutipan anonim | Ya |
  
 Identitas, rekaman, dan kode sumber hanya diakses pihak berwenang. Izin narasumber tidak menggantikan izin pemilik kode.
  
