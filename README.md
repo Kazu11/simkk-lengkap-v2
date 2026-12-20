@@ -34,7 +34,7 @@ https://www.kaggle.com/code/foxmarc04/kaggle-diagnosa/notebook
 
 ## Menjalankan
 ```bash
-cd backend
+cd simkk/backend
 pip install -r requirements.txt
 export SIMKK_ADMIN_PASSWORD='ganti-sandi-panjang'     # akun admin pertama dibuat otomatis saat tabel pengguna kosong
 uvicorn app.main:app --port 8000                      # buka http://localhost:8000
