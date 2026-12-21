@@ -329,7 +329,7 @@ async function pageMesin() {
     h("h2", {}, "Hasil evaluasi model pada data uji penulis"),
     h("p", { class: "small muted" }, "Sumber: fine-tuning CodeBERT di Kaggle pada CVEfixes v1.0.8, 3.368 fungsi uji (split per repositori). Angka ini adalah hasil nyata, bukan target."),
     h("table", {}, h("thead", {}, h("tr", {}, ["Metode", "Precision makro", "Recall makro", "F1 makro (CI 95%)"].map(x => h("th", {}, x)))),
-      h("tbody", {}, row("CodeBERT (fine-tuned)", "0,389", "0,424", "0,377 (0,249–0,491)"), row("Heuristik source-sink", "-", "-", "0,494 (0,315–0,571)"), row("TF-IDF + regresi logistik", "-", "-", "0,418"))),
+      h("tbody", {}, row("CodeBERT (fine-tuned)", "0,389", "0,424", "0,377 (0,249–0,491)"), row("Heuristik source-sink", "0,677", "0,473", "0,494 (0,315–0,571)"), row("TF-IDF + regresi logistik", "-", "-", "0,418"))),
     h("div", { class: "banner", style: "margin-top:14px" }, h("b", {}, "Cara membaca: "), "pada data publik ini CodeBERT belum lebih baik daripada heuristik, dan selisihnya tidak signifikan secara statistik (interval kepercayaan saling tumpang). Karena itu SIMKK tidak memblokir pipeline dari keyakinan model semata: setiap temuan ditinjau manusia, keputusan dicatat, dan pengaturan proyek memungkinkan memaksa mesin heuristik.")));
 }
 
