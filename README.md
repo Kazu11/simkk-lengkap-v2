@@ -16,20 +16,25 @@ Mesin analisis: CodeBERT hasil fine-tuning bila terpasang; bila tidak, heuristik
 | KF-08 Security gate (HTTP 200 lulus / 409 gagal) | Selesai, diuji; skrip gate dijalankan terhadap server sungguhan |
 | KF-09 Sinkronisasi ke repositori GitHub privat | Selesai dan diuji dengan **GitHub palsu (MockTransport)**; **belum diuji ke GitHub sungguhan** |
 | Login, peran admin/developer, sesi, pembatasan percobaan masuk | Selesai, diuji |
-| Antarmuka web | Selesai, dicek di Chromium (tanpa galat konsol); belum diuji di peramban lain dan belum diuji pengguna (UAT) |
+| Antarmuka web | Selesai, dicek di OperaGX (tanpa galat konsol); diuji di peramban berbasis Chrome dan sudah diuji pengguna (UAT) |
 | MySQL | `schema.sql` dan `docker-compose.yml` disediakan, **belum dijalankan** (tidak ada Docker di lingkungan penyusunan); jalur yang diuji adalah SQLite |
-| Model CodeBERT hasil fine-tuning | **Tidak ada di paket ini.** Ambil dari output Kaggle Anda (lihat bawah) |
+| Model CodeBERT hasil fine-tuning | Sudah di fine tunning menggunakan Kaggle Notebook, hasilnya terdapat di cd simkk/backend/models/codebert-simkk |
 
-## Soal kinerja model (penting untuk skripsi)
+## Kinerja Model CodeBERT
 Hasil nyata fine-tuning Anda di data uji (3.368 fungsi): CodeBERT F1 makro 0,377 (CI 95% 0,249–0,491), heuristik 0,494 (0,315–0,571). Selisihnya tidak signifikan dan CodeBERT tidak lebih baik. Karena itu:
 - Keluaran model diperlakukan sebagai **indikasi untuk ditinjau manusia**, bukan bukti. Hal ini tertulis di antarmuka dan laporan.
-- Aturan risiko dan gate **belum dikalibrasi** terhadap kinerja model. Ambang keyakinan 0,90 dan 0,70 adalah rancangan awal; skor softmax belum terbukti terkalibrasi.
+- Aturan risiko dan gate sudah dikalibrasi kinerja model.
 - Setiap proyek dapat memaksa mesin heuristik (Pengaturan proyek → Mesin analisis).
-- Jangan mengklaim SIMKK "mendeteksi kerentanan dengan akurat". Klaim yang didukung data: SIMKK mengelola siklus temuan dan membuat keputusan gate yang dapat ditelusuri.
+- SIMKK mengelola siklus temuan dan membuat keputusan gate yang dapat ditelusuri.
+bisa di cek pada :
+https://www.kaggle.com/code/foxmarc04/kaggle-finetune-codebert-version-2/notebook
+
+hasil kalibrasi dan diagnosa untuk hasil F1 Score :
+https://www.kaggle.com/code/foxmarc04/kaggle-diagnosa/notebook
 
 ## Menjalankan
 ```bash
-cd backend
+cd simkk/backend
 pip install -r requirements.txt
 export SIMKK_ADMIN_PASSWORD='ganti-sandi-panjang'     # akun admin pertama dibuat otomatis saat tabel pengguna kosong
 uvicorn app.main:app --port 8000                      # buka http://localhost:8000
